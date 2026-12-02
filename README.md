@@ -56,7 +56,7 @@ How it behaves:
 - **Import.** `tofu import msrest_update_resource.planner https://tasks.office.com/taskAPI/tenantAdminSettings/Settings`. The first plan after the import writes `body` once.
 - Throttling (429, honouring `Retry-After`) and transient 5xx errors are retried with backoff (up to 8 attempts). The Planner Tasks API throttles after a few reads within seconds.
 - **Parallel writes.** The licensing API keeps the self-service purchase policies of a tenant in one document and answers parallel writes with 412 Precondition Failed, without writing anything. Put such resources into one `concurrency` group: their write requests (including retries, and the `delete_method` request) then run one at a time. The reads after a write are not serialized, so the next resource writes while the previous one propagates. The group holds within one provider process, that is, one provider configuration of one run. For writes from elsewhere, a 412 is retried with randomised backoff (up to 10 attempts) when the request carried no precondition of its own (`If-Match`, `If-None-Match`, `If-Unmodified-Since`); with one, the 412 is returned as an error.
-- A 404 on read removes the resource from the state.
+- A 404 on read removes the resource from the state. So does the licensing API's `ProductNotSupported` (HTTP 400), its answer for a product it no longer offers: a retired product would otherwise fail every refresh.
 - Numbers are sent as written: integers without exponent (`2000000`, not `2e+06`).
 
 ## `msrest_resource` data source
@@ -75,7 +75,7 @@ output "planner_calendar_sharing" {
 }
 ```
 
-Attributes: `url` (required), `scope`, `headers`, `response_export_values` and `output`, as for the resource. A 404 is an error.
+Attributes: `url` (required), `scope`, `headers`, `response_export_values` and `output`, as for the resource. A missing object (404, or `ProductNotSupported`) is an error.
 
 ## Known APIs
 
@@ -84,7 +84,7 @@ Attributes: `url` (required), `scope`, `headers`, `response_export_values` and `
 | Planner tenant settings | `https://tasks.office.com/taskAPI/tenantAdminSettings/Settings` | `PATCH` | `https://tasks.office.com/.default` (default) | `OrgSettings-Planner.ReadWrite.All` / `OrgSettings-Planner.Read.All` on ProjectWorkManagement (`09abbdfd-ed23-44ee-a2d9-a627aa1c90f3`) |
 | Self-service purchase, per product | `https://licensing.m365.microsoft.com/v1/policies/AllowSelfServicePurchase/products/{productId}` | `PUT` | `aeb86249-8ea3-49e2-900b-54cc8e308f85/.default` | `Policy.ReadWrite.AllowSelfServicePurchase` / `Policy.Read.AllowSelfServicePurchase` on M365 License Manager (`aeb86249-8ea3-49e2-900b-54cc8e308f85`) |
 
-`policyValue` is `Enabled`, `Disabled` or `OnlyTrialsWithoutPaymentMethod`. `GET .../products` lists all products of the tenant; the catalog differs per tenant. A product ID the tenant does not have returns HTTP 400 with `errorCode` `ProductNotSupported` (not 404).
+`policyValue` is `Enabled`, `Disabled` or `OnlyTrialsWithoutPaymentMethod`. `GET .../products` lists all products of the tenant; the catalog differs per tenant. A product ID the tenant does not have returns HTTP 400 with `errorCode` `ProductNotSupported` (not 404); on a refresh the provider treats it like 404. A product can also disappear later, when Microsoft retires it, and then answers the same way.
 
 ## Development
 

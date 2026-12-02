@@ -63,11 +63,12 @@ type mockAPI struct {
 	staleLeft  map[string]int
 	lag        int
 	requests   []recordedRequest
-	failWith   string // if set, writes fail with this 400 body
-	throttle   int    // answer this many upcoming GETs with 429
-	throttled  int    // number of 429s sent
-	conflicts  int    // answer this many upcoming writes with 412, like the licensing API's colliding writes
-	conflicted int    // number of 412s sent
+	failWith   string          // if set, writes fail with this 400 body
+	throttle   int             // answer this many upcoming GETs with 429
+	throttled  int             // number of 429s sent
+	conflicts  int             // answer this many upcoming writes with 412, like the licensing API's colliding writes
+	conflicted int             // number of 412s sent
+	retired    map[string]bool // GETs on these paths answer 400 ProductNotSupported, like a product the licensing API no longer offers
 }
 
 func newMockAPI(t *testing.T) (*mockAPI, *httptest.Server) {
@@ -117,6 +118,11 @@ func (m *mockAPI) serve(w http.ResponseWriter, r *http.Request) {
 		m.throttled++
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = io.WriteString(w, `{"error":{"code":"","message":"Too many requests."}}`)
+		return
+	}
+	if r.Method == http.MethodGet && m.retired[r.URL.Path] {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, productNotSupported)
 		return
 	}
 	obj, ok := m.objects[r.URL.Path]
@@ -509,6 +515,53 @@ func TestUpdateResourceGoneIsRecreated(t *testing.T) {
 				Config:             plannerConfig(srv.URL, false),
 				PlanOnly:           true,
 				ExpectNonEmptyPlan: true,
+			},
+		},
+	})
+}
+
+// The licensing API's error for a product it does not (or no longer) offer.
+const productNotSupported = `{"errorCode":"ProductNotSupported","reason":"The policy \"AllowSelfServicePurchase\" is not applicable to the product \"P1\"."}`
+
+// A product the licensing API retires answers 400 ProductNotSupported instead of
+// 404. The refresh drops it from the state rather than failing, so a
+// configuration that no longer lists it applies cleanly, and one that still
+// does plans to create it again.
+func TestUpdateResourceRetiredProductIsGone(t *testing.T) {
+	api, srv := newMockAPI(t)
+	config := func(products ...string) string {
+		c := providerBlock
+		for _, p := range products {
+			c += fmt.Sprintf(`
+resource "msrest_update_resource" "%s" {
+  url           = "%s%s%s"
+  update_method = "PUT"
+  body          = { policyValue = "Disabled" }
+}
+`, p, srv.URL, purchaseBase, p)
+		}
+		return c
+	}
+	retire := func() {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		api.retired = map[string]bool{purchaseBase + "P1": true}
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config("P1", "P2")},
+			{
+				PreConfig:          retire,
+				Config:             config("P1", "P2"),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: true,
+			},
+			{
+				Config: config("P2"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectEmptyPlan(),
+				}},
 			},
 		},
 	})

@@ -107,7 +107,7 @@ func (d *resourceDataSource) Read(ctx context.Context, req datasource.ReadReques
 		return
 	}
 	if !found {
-		resp.Diagnostics.AddError("Object not found", fmt.Sprintf("GET %s returned 404", m.URL.ValueString()))
+		resp.Diagnostics.AddError("Object not found", fmt.Sprintf("GET %s: the object does not exist", m.URL.ValueString()))
 		return
 	}
 	out, diags := exportValues(ctx, v, queries)

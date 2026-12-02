@@ -74,7 +74,9 @@ func (r *updateResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"It works like `msgraph_update_resource` of the msgraph provider, for APIs other than Microsoft Graph.\n\n" +
 			"Only the properties in `body` are managed. On every refresh the provider reads the object and " +
 			"compares just those properties, so a change made outside of Terraform shows up as a diff on `body`. " +
-			"Destroying the resource only removes it from the state, unless `delete_method` is set.",
+			"Destroying the resource only removes it from the state, unless `delete_method` is set.\n\n" +
+			"If a refresh finds the object gone (HTTP 404, or the error code `ProductNotSupported` of the licensing API " +
+			"for a product it no longer offers), the resource is removed from the state.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,
@@ -469,7 +471,7 @@ func (r *updateResource) ImportState(ctx context.Context, req resource.ImportSta
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("url"), req.ID)...)
 }
 
-// get reads the object. found is false on HTTP 404.
+// get reads the object. found is false when the object is gone (see isGone).
 func (r *updateResource) get(ctx context.Context, m *updateResourceModel, headers map[string]string) (any, bool, error) {
 	return getJSON(ctx, r.client, m.readURL(), m.Scope.ValueString(), headers)
 }
@@ -481,15 +483,15 @@ func (m *updateResourceModel) readURL() string {
 	return m.URL.ValueString()
 }
 
-// getJSON sends a GET and decodes the response. found is false on HTTP 404. An
-// empty response body decodes to JSON null.
+// getJSON sends a GET and decodes the response. found is false when the object
+// is gone (see isGone). An empty response body decodes to JSON null.
 func getJSON(ctx context.Context, c *Client, rawURL, scope string, headers map[string]string) (any, bool, error) {
 	resource, err := tokenResource(scope, rawURL)
 	if err != nil {
 		return nil, false, err
 	}
 	resp, err := c.Do(ctx, Request{Method: http.MethodGet, URL: rawURL, Resource: resource, Headers: headers})
-	if httpx.IsNotFound(err) {
+	if isGone(err) {
 		return nil, false, nil
 	}
 	if err != nil {
@@ -503,6 +505,26 @@ func getJSON(ctx context.Context, c *Client, rawURL, scope string, headers map[s
 		return nil, false, fmt.Errorf("GET %s: the response is not JSON: %w", rawURL, err)
 	}
 	return v, true, nil
+}
+
+// goneErrorCodes are error codes that some APIs return instead of 404 for an
+// object that no longer exists. The licensing API answers a product it no
+// longer offers for self-service purchase with HTTP 400 ProductNotSupported, so
+// a retired product would otherwise fail every refresh.
+//
+// A built-in list, not an attribute: Read only sees the prior state, so
+// an attribute would not help the instances already stored when an API starts
+// answering this way. Add codes here as APIs need them.
+var goneErrorCodes = map[string]bool{"ProductNotSupported": true}
+
+// isGone reports whether err means the object does not exist: HTTP 404, or an
+// error code from goneErrorCodes.
+func isGone(err error) bool {
+	if httpx.IsNotFound(err) {
+		return true
+	}
+	var ae *httpx.APIError
+	return errors.As(err, &ae) && goneErrorCodes[ae.Code]
 }
 
 func stringMap(ctx context.Context, m types.Map) (map[string]string, diag.Diagnostics) {
