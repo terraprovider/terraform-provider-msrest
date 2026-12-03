@@ -84,8 +84,13 @@ func errorRulesAttribute() schema.Attribute {
 
 // parseErrorRules converts the error_rules of the provider configuration.
 func parseErrorRules(ctx context.Context, l types.List) ([]errorRule, diag.Diagnostics) {
-	if l.IsNull() || l.IsUnknown() {
+	if l.IsNull() {
 		return nil, nil
+	}
+	// An unknown value reads as "" or 0, which would turn a rule into a wildcard
+	// that drops unrelated resources from the state. Rules must be static.
+	if l.IsUnknown() {
+		return nil, unknownRuleError(path.Root("error_rules"))
 	}
 	var models []errorRuleModel
 	diags := l.ElementsAs(ctx, &models, false)
@@ -95,6 +100,10 @@ func parseErrorRules(ctx context.Context, l types.List) ([]errorRule, diag.Diagn
 	rules := make([]errorRule, 0, len(models))
 	for i, m := range models {
 		p := path.Root("error_rules").AtListIndex(i)
+		if m.URL.IsUnknown() || m.ErrorCode.IsUnknown() || m.HTTPStatus.IsUnknown() || m.Action.IsUnknown() {
+			diags.Append(unknownRuleError(p)...)
+			continue
+		}
 		re, err := regexp.Compile(m.URL.ValueString())
 		if err != nil {
 			diags.AddAttributeError(p.AtName("url"), "Invalid regular expression", err.Error())
@@ -112,6 +121,14 @@ func parseErrorRules(ctx context.Context, l types.List) ([]errorRule, diag.Diagn
 		})
 	}
 	return rules, diags
+}
+
+func unknownRuleError(p path.Path) diag.Diagnostics {
+	var d diag.Diagnostics
+	d.AddAttributeError(p, "Unknown error rule",
+		"error_rules must be known when the provider is configured: an unknown value would match any error. "+
+			"Use literal values, not attributes of resources that are not created yet.")
+	return d
 }
 
 // errorAction returns the action of the first rule matching a failed read of

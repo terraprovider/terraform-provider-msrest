@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
@@ -528,8 +531,9 @@ const productNotSupported = `{"errorCode":"ProductNotSupported","reason":"The po
 func TestUpdateResourceErrorRules(t *testing.T) {
 	const removeRule = `{ url = "/AllowSelfServicePurchase/products/", error_code = "ProductNotSupported", action = "remove_from_state" }`
 	cases := map[string]struct {
-		rules string // error_rules entries
-		steps func(config func(products ...string) string) []resource.TestStep
+		rules  string // error_rules entries
+		remove bool   // P1 answers 404 instead of 400 ProductNotSupported
+		steps  func(config func(products ...string) string) []resource.TestStep
 	}{
 		// The refresh drops the product: a configuration that still lists it
 		// plans to create it again, one that no longer does applies cleanly.
@@ -553,6 +557,14 @@ func TestUpdateResourceErrorRules(t *testing.T) {
 		// The refresh keeps the stored values: no diff.
 		"ignore": {
 			rules: `{ url = "/AllowSelfServicePurchase/products/", error_code = "ProductNotSupported", action = "ignore" }`,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true}}
+			},
+		},
+		// A rule also overrides the built-in 404 handling.
+		"ignore 404": {
+			rules:  `{ url = "/AllowSelfServicePurchase/products/", http_status = 404, action = "ignore" }`,
+			remove: true,
 			steps: func(config func(...string) string) []resource.TestStep {
 				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true}}
 			},
@@ -602,6 +614,10 @@ resource "msrest_update_resource" "%s" {
 			retire := func() {
 				api.mu.Lock()
 				defer api.mu.Unlock()
+				if tc.remove {
+					delete(api.objects, purchaseBase+"P1")
+					return
+				}
 				api.retired = map[string]bool{purchaseBase + "P1": true}
 			}
 			steps := tc.steps(config)
@@ -610,6 +626,32 @@ resource "msrest_update_resource" "%s" {
 				ProtoV6ProviderFactories: testProviderFactories,
 				Steps:                    append([]resource.TestStep{{Config: config("P1", "P2")}}, steps...),
 			})
+		})
+	}
+}
+
+// Unknown values must not turn a rule into a wildcard.
+func TestParseErrorRulesUnknown(t *testing.T) {
+	ctx := context.Background()
+	attrTypes := map[string]attr.Type{
+		"url": types.StringType, "error_code": types.StringType, "http_status": types.Int64Type, "action": types.StringType,
+	}
+	objType := types.ObjectType{AttrTypes: attrTypes}
+	rule := func(url, code attr.Value) attr.Value {
+		return types.ObjectValueMust(attrTypes, map[string]attr.Value{
+			"url": url, "error_code": code, "http_status": types.Int64Null(), "action": types.StringValue(actionRemoveFromState),
+		})
+	}
+	for name, l := range map[string]types.List{
+		"list":       types.ListUnknown(objType),
+		"url":        types.ListValueMust(objType, []attr.Value{rule(types.StringUnknown(), types.StringValue("X"))}),
+		"error_code": types.ListValueMust(objType, []attr.Value{rule(types.StringValue("x"), types.StringUnknown())}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rules, diags := parseErrorRules(ctx, l)
+			if !diags.HasError() || len(rules) != 0 {
+				t.Fatalf("rules = %v, diags = %v; want an error and no rules", rules, diags)
+			}
 		})
 	}
 }

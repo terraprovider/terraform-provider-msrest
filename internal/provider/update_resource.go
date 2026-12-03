@@ -501,11 +501,15 @@ func getJSON(ctx context.Context, c *Client, rawURL, scope string, headers map[s
 	}
 	resp, err := c.Do(ctx, Request{Method: http.MethodGet, URL: rawURL, Resource: resource, Headers: headers})
 	if err != nil {
-		switch {
-		case httpx.IsNotFound(err), c.errorAction(rawURL, err) == actionRemoveFromState:
+		// A matching rule wins over the built-in 404 handling, so that a 404 can be ignored too.
+		switch c.errorAction(rawURL, err) {
+		case actionRemoveFromState:
 			return nil, false, nil
-		case c.errorAction(rawURL, err) == actionIgnore:
+		case actionIgnore:
 			return nil, false, &ignoredError{err}
+		}
+		if httpx.IsNotFound(err) {
+			return nil, false, nil
 		}
 		return nil, false, err
 	}
