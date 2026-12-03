@@ -24,3 +24,14 @@ provider "msrest" {
 #   alias        = "planner"
 #   access_token = var.planner_token
 # }
+
+# APIs that answer a missing object with something other than HTTP 404:
+# provider "msrest" {
+#   error_rules = [
+#     {
+#       url        = "^https://licensing\\.m365\\.microsoft\\.com/v1/policies/AllowSelfServicePurchase/products/"
+#       error_code = "ProductNotSupported"
+#       action     = "remove_from_state"
+#     },
+#   ]
+# }

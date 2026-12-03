@@ -524,47 +524,122 @@ func TestUpdateResourceGoneIsRecreated(t *testing.T) {
 const productNotSupported = `{"errorCode":"ProductNotSupported","reason":"The policy \"AllowSelfServicePurchase\" is not applicable to the product \"P1\"."}`
 
 // A product the licensing API retires answers 400 ProductNotSupported instead of
-// 404. The refresh drops it from the state rather than failing, so a
-// configuration that no longer lists it applies cleanly, and one that still
-// does plans to create it again.
-func TestUpdateResourceRetiredProductIsGone(t *testing.T) {
-	api, srv := newMockAPI(t)
-	config := func(products ...string) string {
-		c := providerBlock
-		for _, p := range products {
-			c += fmt.Sprintf(`
+// 404. The provider's error_rules decide what a refresh does with it.
+func TestUpdateResourceErrorRules(t *testing.T) {
+	const removeRule = `{ url = "/AllowSelfServicePurchase/products/", error_code = "ProductNotSupported", action = "remove_from_state" }`
+	cases := map[string]struct {
+		rules string // error_rules entries
+		steps func(config func(products ...string) string) []resource.TestStep
+	}{
+		// The refresh drops the product: a configuration that still lists it
+		// plans to create it again, one that no longer does applies cleanly.
+		"remove_from_state": {
+			rules: removeRule,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{
+					{Config: config("P1", "P2"), PlanOnly: true, ExpectNonEmptyPlan: true},
+					{Config: config("P2"), ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectEmptyPlan(),
+					}}},
+				}
+			},
+		},
+		"match by http_status": {
+			rules: `{ url = "/AllowSelfServicePurchase/products/", http_status = 400, action = "remove_from_state" }`,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true, ExpectNonEmptyPlan: true}}
+			},
+		},
+		// The refresh keeps the stored values: no diff.
+		"ignore": {
+			rules: `{ url = "/AllowSelfServicePurchase/products/", error_code = "ProductNotSupported", action = "ignore" }`,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true}}
+			},
+		},
+		"no rule": {
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true, ExpectError: regexp.MustCompile(`ProductNotSupported`)}}
+			},
+		},
+		"other url": {
+			rules: `{ url = "^https://tasks\\.office\\.com/", error_code = "ProductNotSupported", action = "remove_from_state" }`,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true, ExpectError: regexp.MustCompile(`ProductNotSupported`)}}
+			},
+		},
+		"other error code": {
+			rules: `{ url = "/AllowSelfServicePurchase/products/", error_code = "SomethingElse", action = "remove_from_state" }`,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true, ExpectError: regexp.MustCompile(`ProductNotSupported`)}}
+			},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			api, srv := newMockAPI(t)
+			config := func(products ...string) string {
+				c := fmt.Sprintf(`
+provider "msrest" {
+  access_token = "test-token"
+  error_rules  = [%s]
+}
+`, tc.rules)
+				if tc.rules == "" {
+					c = providerBlock
+				}
+				for _, p := range products {
+					c += fmt.Sprintf(`
 resource "msrest_update_resource" "%s" {
   url           = "%s%s%s"
   update_method = "PUT"
   body          = { policyValue = "Disabled" }
 }
 `, p, srv.URL, purchaseBase, p)
-		}
-		return c
+				}
+				return c
+			}
+			retire := func() {
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				api.retired = map[string]bool{purchaseBase + "P1": true}
+			}
+			steps := tc.steps(config)
+			steps[0].PreConfig = retire
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testProviderFactories,
+				Steps:                    append([]resource.TestStep{{Config: config("P1", "P2")}}, steps...),
+			})
+		})
 	}
-	retire := func() {
-		api.mu.Lock()
-		defer api.mu.Unlock()
-		api.retired = map[string]bool{purchaseBase + "P1": true}
-	}
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: testProviderFactories,
-		Steps: []resource.TestStep{
-			{Config: config("P1", "P2")},
-			{
-				PreConfig:          retire,
-				Config:             config("P1", "P2"),
-				PlanOnly:           true,
-				ExpectNonEmptyPlan: true,
-			},
-			{
-				Config: config("P2"),
-				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
-					plancheck.ExpectEmptyPlan(),
+}
+
+func TestProviderErrorRulesValidation(t *testing.T) {
+	for name, tc := range map[string]struct{ rule, want string }{
+		"bad regex":  {`{ url = "(", error_code = "X", action = "ignore" }`, `Invalid regular expression`},
+		"no matcher": {`{ url = "x", action = "ignore" }`, `Incomplete error rule`},
+		"bad action": {`{ url = "x", error_code = "X", action = "delete" }`, `value must be one of`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, srv := newMockAPI(t)
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testProviderFactories,
+				Steps: []resource.TestStep{{
+					Config: fmt.Sprintf(`
+provider "msrest" {
+  access_token = "test-token"
+  error_rules  = [%s]
+}
+
+data "msrest_resource" "x" {
+  url = "%s%sP1"
+}
+`, tc.rule, srv.URL, purchaseBase),
+					ExpectError: regexp.MustCompile(tc.want),
 				}},
-			},
-		},
-	})
+			})
+		})
+	}
 }
 
 func TestUpdateResourceWriteError(t *testing.T) {
