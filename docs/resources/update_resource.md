@@ -5,6 +5,7 @@ subcategory: ""
 description: |-
   Manages a subset of the properties of an existing object behind a REST API that is read with GET and written with PATCH, PUT or POST, typically a settings object that always exists. It works like msgraph_update_resource of the msgraph provider, for APIs other than Microsoft Graph.
   Only the properties in body are managed. On every refresh the provider reads the object and compares just those properties, so a change made outside of Terraform shows up as a diff on body. Destroying the resource only removes it from the state, unless delete_method is set.
+  If a refresh finds the object gone (HTTP 404, or an error that an error_rules entry of the provider maps to remove_from_state), the resource is removed from the state.
 ---
 
 # msrest_update_resource (Resource)
@@ -12,6 +13,8 @@ description: |-
 Manages a subset of the properties of an existing object behind a REST API that is read with `GET` and written with `PATCH`, `PUT` or `POST`, typically a settings object that always exists. It works like `msgraph_update_resource` of the msgraph provider, for APIs other than Microsoft Graph.
 
 Only the properties in `body` are managed. On every refresh the provider reads the object and compares just those properties, so a change made outside of Terraform shows up as a diff on `body`. Destroying the resource only removes it from the state, unless `delete_method` is set.
+
+If a refresh finds the object gone (HTTP 404, or an error that an `error_rules` entry of the provider maps to `remove_from_state`), the resource is removed from the state.
 
 ## Example Usage
 

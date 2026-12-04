@@ -32,6 +32,7 @@ func New(version string) func() provider.Provider {
 type providerModel struct {
 	authschema.Model
 	AccessToken types.String `tfsdk:"access_token"`
+	ErrorRules  types.List   `tfsdk:"error_rules"`
 }
 
 func (p *msrestProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -48,6 +49,7 @@ func (p *msrestProvider) Schema(_ context.Context, _ provider.SchemaRequest, res
 			"with the settings above. Its audience must match every API the provider instance calls, so use " +
 			"one provider alias per audience. Env: " + accessTokenEnv + ".",
 	}
+	attrs["error_rules"] = errorRulesAttribute()
 	resp.Schema = schema.Schema{
 		Description: "Generic provider for Microsoft REST APIs outside Microsoft Graph. It requests an Entra ID " +
 			"token for each API's own audience. Authentication mirrors the AzureAD/AzureRM providers " +
@@ -59,6 +61,12 @@ func (p *msrestProvider) Schema(_ context.Context, _ provider.SchemaRequest, res
 func (p *msrestProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
 	var m providerModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	rules, d := parseErrorRules(ctx, m.ErrorRules)
+	resp.Diagnostics.Append(d...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -78,6 +86,7 @@ func (p *msrestProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	}
 
 	c := NewClient(tokens, "terraform-provider-msrest/"+p.version)
+	c.ErrorRules = rules
 	resp.ResourceData = c
 	resp.DataSourceData = c
 }

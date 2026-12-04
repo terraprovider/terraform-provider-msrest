@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
@@ -63,11 +66,12 @@ type mockAPI struct {
 	staleLeft  map[string]int
 	lag        int
 	requests   []recordedRequest
-	failWith   string // if set, writes fail with this 400 body
-	throttle   int    // answer this many upcoming GETs with 429
-	throttled  int    // number of 429s sent
-	conflicts  int    // answer this many upcoming writes with 412, like the licensing API's colliding writes
-	conflicted int    // number of 412s sent
+	failWith   string          // if set, writes fail with this 400 body
+	throttle   int             // answer this many upcoming GETs with 429
+	throttled  int             // number of 429s sent
+	conflicts  int             // answer this many upcoming writes with 412, like the licensing API's colliding writes
+	conflicted int             // number of 412s sent
+	retired    map[string]bool // GETs on these paths answer 400 ProductNotSupported, like a product the licensing API no longer offers
 }
 
 func newMockAPI(t *testing.T) (*mockAPI, *httptest.Server) {
@@ -117,6 +121,11 @@ func (m *mockAPI) serve(w http.ResponseWriter, r *http.Request) {
 		m.throttled++
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = io.WriteString(w, `{"error":{"code":"","message":"Too many requests."}}`)
+		return
+	}
+	if r.Method == http.MethodGet && m.retired[r.URL.Path] {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, productNotSupported)
 		return
 	}
 	obj, ok := m.objects[r.URL.Path]
@@ -512,6 +521,167 @@ func TestUpdateResourceGoneIsRecreated(t *testing.T) {
 			},
 		},
 	})
+}
+
+// The licensing API's error for a product it does not (or no longer) offer.
+const productNotSupported = `{"errorCode":"ProductNotSupported","reason":"The policy \"AllowSelfServicePurchase\" is not applicable to the product \"P1\"."}`
+
+// A product the licensing API retires answers 400 ProductNotSupported instead of
+// 404. The provider's error_rules decide what a refresh does with it.
+func TestUpdateResourceErrorRules(t *testing.T) {
+	const removeRule = `{ url = "/AllowSelfServicePurchase/products/", error_code = "ProductNotSupported", action = "remove_from_state" }`
+	cases := map[string]struct {
+		rules  string // error_rules entries
+		remove bool   // P1 answers 404 instead of 400 ProductNotSupported
+		steps  func(config func(products ...string) string) []resource.TestStep
+	}{
+		// The refresh drops the product: a configuration that still lists it
+		// plans to create it again, one that no longer does applies cleanly.
+		"remove_from_state": {
+			rules: removeRule,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{
+					{Config: config("P1", "P2"), PlanOnly: true, ExpectNonEmptyPlan: true},
+					{Config: config("P2"), ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectEmptyPlan(),
+					}}},
+				}
+			},
+		},
+		"match by http_status": {
+			rules: `{ url = "/AllowSelfServicePurchase/products/", http_status = 400, action = "remove_from_state" }`,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true, ExpectNonEmptyPlan: true}}
+			},
+		},
+		// The refresh keeps the stored values: no diff.
+		"ignore": {
+			rules: `{ url = "/AllowSelfServicePurchase/products/", error_code = "ProductNotSupported", action = "ignore" }`,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true}}
+			},
+		},
+		// A rule also overrides the built-in 404 handling.
+		"ignore 404": {
+			rules:  `{ url = "/AllowSelfServicePurchase/products/", http_status = 404, action = "ignore" }`,
+			remove: true,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true}}
+			},
+		},
+		"no rule": {
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true, ExpectError: regexp.MustCompile(`ProductNotSupported`)}}
+			},
+		},
+		"other url": {
+			rules: `{ url = "^https://tasks\\.office\\.com/", error_code = "ProductNotSupported", action = "remove_from_state" }`,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true, ExpectError: regexp.MustCompile(`ProductNotSupported`)}}
+			},
+		},
+		"other error code": {
+			rules: `{ url = "/AllowSelfServicePurchase/products/", error_code = "SomethingElse", action = "remove_from_state" }`,
+			steps: func(config func(...string) string) []resource.TestStep {
+				return []resource.TestStep{{Config: config("P1", "P2"), PlanOnly: true, ExpectError: regexp.MustCompile(`ProductNotSupported`)}}
+			},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			api, srv := newMockAPI(t)
+			config := func(products ...string) string {
+				c := fmt.Sprintf(`
+provider "msrest" {
+  access_token = "test-token"
+  error_rules  = [%s]
+}
+`, tc.rules)
+				if tc.rules == "" {
+					c = providerBlock
+				}
+				for _, p := range products {
+					c += fmt.Sprintf(`
+resource "msrest_update_resource" "%s" {
+  url           = "%s%s%s"
+  update_method = "PUT"
+  body          = { policyValue = "Disabled" }
+}
+`, p, srv.URL, purchaseBase, p)
+				}
+				return c
+			}
+			retire := func() {
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				if tc.remove {
+					delete(api.objects, purchaseBase+"P1")
+					return
+				}
+				api.retired = map[string]bool{purchaseBase + "P1": true}
+			}
+			steps := tc.steps(config)
+			steps[0].PreConfig = retire
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testProviderFactories,
+				Steps:                    append([]resource.TestStep{{Config: config("P1", "P2")}}, steps...),
+			})
+		})
+	}
+}
+
+// Unknown values must not turn a rule into a wildcard.
+func TestParseErrorRulesUnknown(t *testing.T) {
+	ctx := context.Background()
+	attrTypes := map[string]attr.Type{
+		"url": types.StringType, "error_code": types.StringType, "http_status": types.Int64Type, "action": types.StringType,
+	}
+	objType := types.ObjectType{AttrTypes: attrTypes}
+	rule := func(url, code attr.Value) attr.Value {
+		return types.ObjectValueMust(attrTypes, map[string]attr.Value{
+			"url": url, "error_code": code, "http_status": types.Int64Null(), "action": types.StringValue(actionRemoveFromState),
+		})
+	}
+	for name, l := range map[string]types.List{
+		"list":       types.ListUnknown(objType),
+		"url":        types.ListValueMust(objType, []attr.Value{rule(types.StringUnknown(), types.StringValue("X"))}),
+		"error_code": types.ListValueMust(objType, []attr.Value{rule(types.StringValue("x"), types.StringUnknown())}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rules, diags := parseErrorRules(ctx, l)
+			if !diags.HasError() || len(rules) != 0 {
+				t.Fatalf("rules = %v, diags = %v; want an error and no rules", rules, diags)
+			}
+		})
+	}
+}
+
+func TestProviderErrorRulesValidation(t *testing.T) {
+	for name, tc := range map[string]struct{ rule, want string }{
+		"bad regex":  {`{ url = "(", error_code = "X", action = "ignore" }`, `Invalid regular expression`},
+		"no matcher": {`{ url = "x", action = "ignore" }`, `Incomplete error rule`},
+		"bad action": {`{ url = "x", error_code = "X", action = "delete" }`, `value must be one of`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, srv := newMockAPI(t)
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testProviderFactories,
+				Steps: []resource.TestStep{{
+					Config: fmt.Sprintf(`
+provider "msrest" {
+  access_token = "test-token"
+  error_rules  = [%s]
+}
+
+data "msrest_resource" "x" {
+  url = "%s%sP1"
+}
+`, tc.rule, srv.URL, purchaseBase),
+					ExpectError: regexp.MustCompile(tc.want),
+				}},
+			})
+		})
+	}
 }
 
 func TestUpdateResourceWriteError(t *testing.T) {

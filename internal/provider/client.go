@@ -26,6 +26,8 @@ type Client struct {
 	Tokens    auth.TokenProvider
 	HTTP      *http.Client
 	UserAgent string
+	// ErrorRules handle API errors on reads (see errorRule).
+	ErrorRules []errorRule
 }
 
 // retryConfig bounds the retries of throttled (429) and transient (5xx)
