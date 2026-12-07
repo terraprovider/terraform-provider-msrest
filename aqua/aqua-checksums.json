@@ -1,83 +1,83 @@
 {
   "checksums": [
     {
-      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.3/goreleaser_Darwin_all.tar.gz",
-      "checksum": "E2C896685FCDB3EC255CE30E86AB073D56F3C02EB539061E749E98D9BE1FC2B6",
+      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.5/goreleaser_Darwin_all.tar.gz",
+      "checksum": "0F0CF62D90B6AD40CCE3F7FE8B7511CBFA9BD19C43DB33C132032659A2C280B0",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.3/goreleaser_Linux_arm64.tar.gz",
-      "checksum": "CFCE0AFC7BCC14447DF211CC10C0012CFC395646070BCF23E840B16CBCE6D204",
+      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.5/goreleaser_Linux_arm64.tar.gz",
+      "checksum": "C2ABFB9D843CF9883274678AD169633C3C27889C531D72C814241B1032026EB3",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.3/goreleaser_Linux_x86_64.tar.gz",
-      "checksum": "A36D5D7D07A5E538E052CEF2A9F93F1CD4AF493CF5A3712B9177C1EBE360F0E7",
+      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.5/goreleaser_Linux_x86_64.tar.gz",
+      "checksum": "EC0820F23721D75A7AB89286EF21D5BCC4693C499C8A4E2872DE34BC7289FA7F",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.3/goreleaser_Windows_arm64.zip",
-      "checksum": "77D4BE0ACC0ECE90EB7A067C5B317824C2B99AD7F4636915AF2B73F767230219",
+      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.5/goreleaser_Windows_arm64.zip",
+      "checksum": "1EB6085E219F7FDC48D92E887F6C28D84EB12BD72371F804AEAD89F49378BDC0",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.3/goreleaser_Windows_x86_64.zip",
-      "checksum": "EF69177888FD7F4048A101F3CCA8CC62A56B05B246201798FCA5214304BA693D",
+      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.5/goreleaser_Windows_x86_64.zip",
+      "checksum": "0FC5D2D9B4D4FB28C624A6F3B046B56C452506338BA2DB5F616CE839994C9FB8",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/opentofu/opentofu/v1.13.9/tofu_1.13.9_darwin_amd64.tar.gz",
-      "checksum": "347E2E5A2CFE2F368829572D308B2E7C1E0486B20A1779090FF06360F7551E4F",
+      "id": "github_release/github.com/opentofu/opentofu/v1.13.11/tofu_1.13.11_darwin_amd64.tar.gz",
+      "checksum": "D0710FC9792E7A5FF5B4D5E04A60C509C0BCB36CB85DBCB7C762E63A8C64597B",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/opentofu/opentofu/v1.13.9/tofu_1.13.9_darwin_arm64.tar.gz",
-      "checksum": "496F4C3064B5C3BFF79174B3DAE4FAAF65A66774EB8E2BF074F895412C5F124F",
+      "id": "github_release/github.com/opentofu/opentofu/v1.13.11/tofu_1.13.11_darwin_arm64.tar.gz",
+      "checksum": "C8EE182CCAEF2385133724D5267143AA209908F959ABFA90BE327348F21D9C4E",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/opentofu/opentofu/v1.13.9/tofu_1.13.9_linux_amd64.tar.gz",
-      "checksum": "B34B327CC1EF07178207B6F2CD1F5276537D3E5B7BE316500F6DAC50D4C0A857",
+      "id": "github_release/github.com/opentofu/opentofu/v1.13.11/tofu_1.13.11_linux_amd64.tar.gz",
+      "checksum": "A1A6709A90D0E83A8AD8108DF9A1AEEC7E9D33127670E5A4CCBE244125A79E44",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/opentofu/opentofu/v1.13.9/tofu_1.13.9_linux_arm64.tar.gz",
-      "checksum": "5DC196DDE75B667E4806D358310EC96742774CD0993C54C1237EFEE5644B69B8",
+      "id": "github_release/github.com/opentofu/opentofu/v1.13.11/tofu_1.13.11_linux_arm64.tar.gz",
+      "checksum": "F161E2190A1B1C743748BC73ACB2A0D9F139E01334D10FBF5213CED0CF7484AA",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/opentofu/opentofu/v1.13.9/tofu_1.13.9_windows_amd64.tar.gz",
-      "checksum": "E0772C2FB51E68B58F8DAD47452AE965478B696CFA4C42054B1DA5B7538DF4EF",
+      "id": "github_release/github.com/opentofu/opentofu/v1.13.11/tofu_1.13.11_windows_amd64.tar.gz",
+      "checksum": "FDC03676AC0ECA055F540A09D219E5BCBF01572CDA9AA03649EDE388CD8B385D",
       "algorithm": "sha256"
     },
     {
-      "id": "http/releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_darwin_amd64.zip",
-      "checksum": "66B472DCC36CF770D83757ED4D002C476174842C05C68637B40A7E99519CF3E1",
+      "id": "http/releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_darwin_amd64.zip",
+      "checksum": "F5DC415FF9368B0856F3C97C90191BF4715F9F9CFCBD6E9C9926515CD1F9F2C4",
       "algorithm": "sha256"
     },
     {
-      "id": "http/releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_darwin_arm64.zip",
-      "checksum": "DA0C7EF278A911347862758E7573A5907365E66485C2637CF5C217C5E227992E",
+      "id": "http/releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_darwin_arm64.zip",
+      "checksum": "1EC818694F4905A016F34DAF131EA6E8A058D1C8FB031ECA3B63A19D1F22D184",
       "algorithm": "sha256"
     },
     {
-      "id": "http/releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_amd64.zip",
-      "checksum": "E6F16B2F0B137EE5729CAA8C4E79A3BAE4EE261ACD198A1FCFA8584A6296605B",
+      "id": "http/releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip",
+      "checksum": "C020DA3E2B9E6AB1484119034BFE4233AA2B1669FC10E2455EDDED020CCD0510",
       "algorithm": "sha256"
     },
     {
-      "id": "http/releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_arm64.zip",
-      "checksum": "858E08C181A76B6B223E8C767A8E983922EEBE2D062DB949A2DE66CE040C368C",
+      "id": "http/releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_arm64.zip",
+      "checksum": "F776C79BFD8AB9C2DDEF36A2A2C27B8B44F9CD0AB56F7E6CE1E39E5884A985DB",
       "algorithm": "sha256"
     },
     {
-      "id": "http/releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_windows_amd64.zip",
-      "checksum": "2244B7A379EA8C4B224A2EAB411B7288F41EF36316FCA27AE4B51B1CF2A53024",
+      "id": "http/releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_windows_amd64.zip",
+      "checksum": "21755094FCA331F6E29C07F8CB43FBF2827416ED35798EEA32FCF6DADE10B1B9",
       "algorithm": "sha256"
     },
     {
-      "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.591.0/registry.yaml",
-      "checksum": "6224AE00F7A355FBD542BCCEFAC3133B25B9A5868E601DE47065E02B1937F81B",
+      "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.596.0/registry.yaml",
+      "checksum": "6BA12426C6B8A03CDF60963E23BD6782DC660B68DDF4CCCC072B3F973D0DC4B3",
       "algorithm": "sha256"
     }
   ]
